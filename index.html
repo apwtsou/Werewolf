@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>狼人殺</title>
-<meta name="claude:search" content="A moderator-free Werewolf (Mafia) party game in Traditional Chinese that works offline on one phone. Players pass the phone around to see their roles and, each night, every living player takes a private turn so nobody can tell who has a power; wolves, seer and witch act secretly, then the app announces deaths, runs a speaking timer and vote, and checks who wins. Dark night-village look with a moon and a howling wolf.">
+<meta name="claude:search" content="A moderator-free Werewolf (Mafia) party game in Traditional Chinese that works offline on one phone. Players see their roles once, then put the phone in the middle; at night the phone narrates by voice, calling wolves, witch and seer to open their eyes and act on screen, then it announces deaths, runs a speaking timer and vote, and checks who wins. Dark night-village look with a moon and a howling wolf.">
 <meta name="theme-color" content="#16111d">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -41,7 +41,7 @@ h1,h2,h3{line-height:1.15;margin:0}
 <g fill="#f3b85a"><rect x="240" y="112" width="5" height="5"/><rect x="273" y="116" width="4" height="4"/><rect x="349" y="114" width="5" height="5"/></g>
 <path d="M150 124 L152 102 Q150 90 158 82 L164 66 L161 54 L168 59 L174 50 L176 62 Q183 66 180 73 L174 75 Q173 86 180 96 Q188 108 186 124Z" fill="#0b0810"/>
 </svg>
-<div><h1>狼人殺</h1><p>不用法官 · 一支手機、離線也能玩</p></div>
+<div><h1>狼人殺</h1><p>不用法官 · 手機放中間、語音主持</p></div>
 </header>
 
 <style>
@@ -116,6 +116,11 @@ textarea{width:100%;font-size:16px;padding:10px;border-radius:12px;border:1px so
 .priv{margin-top:14px;padding:14px;border-radius:18px;background:#0d0a12;border:2px solid var(--moon)}
 .priv .who{margin:0 0 12px;font-size:13px;color:var(--moon)}
 .red{color:#ff8a76}
+.dark{min-height:70vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:18px}
+.moon{width:120px;height:120px;border-radius:50%;background:var(--moon);box-shadow:0 0 0 24px rgba(243,223,162,.08),0 0 80px rgba(243,223,162,.25)}
+.big-say{font-size:30px;font-weight:700;margin:0;color:var(--moon)}
+.hint{margin:0;color:var(--mut)}
+body.nightmode .hero{display:none}
 .log{margin-top:26px;border-top:1px solid var(--ln);padding-top:10px}
 .log summary{min-height:44px;display:flex;align-items:center;color:var(--mut);cursor:pointer}
 .log ol{margin:0;padding-left:22px;font-size:14px;color:var(--mut)}
@@ -127,20 +132,21 @@ textarea{width:100%;font-size:16px;padding:10px;border-radius:12px;border:1px so
 <script>
 {
 const R={
- wolf:{n:'狼人',t:'w',d:'晚上拿到手機時選擇要殺的人，可以看到隊友選了誰。白天要藏好身分。'},
+ wolf:{n:'狼人',t:'w',d:'晚上聽到「狼人請睜眼」時，和隊友一起在手機上選要殺的人。'},
  villager:{n:'村民',t:'v',d:'沒有特殊技能。白天靠發言和推理找出狼人，投票把他放逐。'},
- seer:{n:'預言家',t:'g',d:'晚上拿到手機時查驗一名玩家，App 會直接告訴你他是好人還是狼人。'},
+ seer:{n:'預言家',t:'g',d:'晚上睜眼時查驗一名玩家，手機螢幕會顯示他是好人還是狼人。'},
  witch:{n:'女巫',t:'g',d:'一瓶解藥、一瓶毒藥，整局各能用一次；同一晚只能用一瓶。'},
  hunter:{n:'獵人',t:'g',d:'出局時可以開槍帶走一名玩家。被女巫毒死則不能開槍。'}
 };
 const KEYS=Object.keys(R);
+const LINES={wolf:['狼人請睜眼。今晚你們要殺誰？','狼人請閉眼。'],witch:['女巫請睜眼。','女巫請閉眼。'],seer:['預言家請睜眼。今晚你要查驗誰？','預言家請閉眼。']};
 const preset=n=>{
  const t={5:[1,2,1,1,0],6:[2,2,1,1,0],7:[2,2,1,1,1],8:[3,2,1,1,1],9:[3,3,1,1,1],10:[3,4,1,1,1],11:[4,4,1,1,1],12:[4,5,1,1,1]}[n];
  const a=t||(()=>{const w=n>=14?5:4;return[w,n-w-3,1,1,1]})();
  return Object.fromEntries(KEYS.map((k,i)=>[k,a[i]]));
 };
-const fresh=()=>({phase:'setup',n:9,names:'',counts:preset(9),opts:{witchSelf:true,win:'edge',voice:false}});
-let S=fresh(),quitArm=false,lastSaid='',waitId=0;
+const fresh=()=>({phase:'setup',n:9,names:'',counts:preset(9),opts:{witchSelf:true,win:'edge',voice:true}});
+let S=fresh(),quitArm=false,lastSaid='',gen=0,wl=null;
 const T={left:90,end:0,run:false,id:0};
 const $=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -148,13 +154,25 @@ const nm=i=>(i+1)+'號'+(S.pn&&S.pn[i]?' '+S.pn[i]:'');
 const team=r=>R[r].t;
 const log=t=>S.log.push(t);
 const rnd=n=>{const a=new Uint32Array(1);crypto.getRandomValues(a);return a[0]%n};
-const aliveIdx=()=>S.roles.map((_,i)=>i).filter(i=>S.alive[i]);
-function save(){try{localStorage.setItem('werewolf-nomod-v1',JSON.stringify(S))}catch(e){}}
+const hasAlive=k=>S.roles.some((r,i)=>r===k&&S.alive[i]);
+const idxOf=k=>S.roles.indexOf(k);
+function save(){try{localStorage.setItem('werewolf-center-v1',JSON.stringify(S))}catch(e){}}
+
+/* ---------- voice ---------- */
+function say(t){return new Promise(r=>{
+ let ok=false;const fin=()=>{if(!ok){ok=true;r()}};
+ if(!S.opts.voice){setTimeout(fin,1200+t.length*250);return}
+ const fb=setTimeout(fin,2000+t.length*380);
+ try{const u=new SpeechSynthesisUtterance(t);u.lang='zh-TW';u.rate=.9;u.onend=()=>{clearTimeout(fb);setTimeout(fin,250)};speechSynthesis.speak(u)}catch(e){}
+})}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function lock(){try{if(navigator.wakeLock&&!wl)wl=await navigator.wakeLock.request('screen');wl&&wl.addEventListener('release',()=>wl=null)}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.phase==='night')lock()});
 
 /* ---------- builders ---------- */
 const pub=t=>`<p class="say" data-say="${esc(t)}">${esc(t)}</p>`;
 const note=(t,hot)=>t?`<p class="note ${hot?'hot':''}">${t}</p>`:'';
-const go=(a,t,dis,alt,id)=>`<button class="go ${alt?'alt':''}" data-act="${a}" ${id?`id="${id}"`:''} ${dis?'disabled':''}>${t}</button>`;
+const go=(a,t,dis,alt,extra='')=>`<button class="go ${alt?'alt':''}" data-act="${a}" ${extra} ${dis?'disabled':''}>${t}</button>`;
 const duo=(a,b)=>`<div class="duo">${a}${b}</div>`;
 function grid(o={}){
  return `<div class="grid">${S.roles.map((r,i)=>{
@@ -162,13 +180,9 @@ function grid(o={}){
   return `<button class="p ${dead?'x':''} ${S.sel===i?'on':''}" data-act="sel" data-i="${i}" ${d?'disabled':''} aria-pressed="${S.sel===i}"><b>${i+1}</b><span>${esc(S.pn[i]||'')}</span>${tg?`<i class="t-${tg[0]}">${tg[1]}</i>`:''}</button>`}).join('')}</div>`;
 }
 const pick=t=>S.sel==null?t.replace('X','…（先點選玩家）'):t.replace('X',nm(S.sel));
-function cover(title,i,sub,act){
- return `<section><h2>${title}</h2><div class="deal"><p class="k">${sub}</p><h2>請把手機交給<big>${esc(nm(i))}</big></h2><p style="color:var(--mut)">其他人不要看螢幕。</p><span hidden data-say="${esc('請把手機交給 '+nm(i))}"></span></div>${go(act,`我是 ${i+1} 號，打開`)}</section>`;
-}
-const priv=(i,body)=>`<section class="priv"><p class="who">只有 ${esc(nm(i))} 能看 · 做完就會自動蓋起來</p>${body}</section>`;
 
 function bar(){
- const lab={deal:'看身分',pass:`第 ${S.night} 夜`,dawn:`第 ${S.night} 天`,dq:'出局',post:'出局',day:`第 ${S.night} 天`,exile:`第 ${S.night} 天`,end:'遊戲結束'}[S.phase];
+ const lab={deal:'看身分',night:`第 ${S.night} 夜`,dawn:`第 ${S.night} 天`,skill:'發動技能',day:`第 ${S.night} 天`,exile:`第 ${S.night} 天`,end:'遊戲結束'}[S.phase];
  return `<nav class="bar"><span>${lab}</span>
  <button data-act="voice" aria-pressed="${S.opts.voice}">語音${S.opts.voice?'開':'關'}</button>
  <button data-act="quit" class="${quitArm?'warn':''}">${quitArm?'確定結束？':'結束'}</button></nav>`;
@@ -179,7 +193,7 @@ function scrSetup(){
  const sum=KEYS.reduce((a,k)=>a+S.counts[k],0),ok=sum===S.n&&S.counts.wolf>0&&sum-S.counts.wolf>0;
  return `<section>
  <h2>開一局</h2>
- <div class="row"><div><strong>玩家人數</strong><p>沒有法官，所有人都參加</p></div><div class="step"><button data-act="n-" aria-label="減少人數">−</button><b>${S.n}</b><button data-act="n+" aria-label="增加人數">+</button></div></div>
+ <div class="row"><div><strong>玩家人數</strong><p>沒有法官，手機用語音主持</p></div><div class="step"><button data-act="n-" aria-label="減少人數">−</button><b>${S.n}</b><button data-act="n+" aria-label="增加人數">+</button></div></div>
  <h3>角色配置 <small class="${ok?'':'bad'}">已分配 ${sum} / ${S.n}</small></h3>
  ${KEYS.map(k=>`<div class="row"><div><strong>${R[k].n}</strong><p>${R[k].d}</p></div><div class="step"><button data-act="r-" data-k="${k}" aria-label="減少${R[k].n}">−</button><b>${S.counts[k]}</b><button data-act="r+" data-k="${k}" aria-label="增加${R[k].n}">+</button></div></div>`).join('')}
  ${go('preset',`套用 ${S.n} 人推薦配置`,false,true)}
@@ -189,61 +203,46 @@ function scrSetup(){
   <button data-act="win" data-v="edge" aria-pressed="${S.opts.win==='edge'}">屠邊<small>村民或神職全滅，狼人勝</small></button>
   <button data-act="win" data-v="city" aria-pressed="${S.opts.win==='city'}">屠城<small>好人全滅，狼人才勝</small></button>
  </div>
+ <h3>語音</h3>
+ ${go('vtest','測試語音',false,true)}
+ ${note('晚上全靠語音叫角色睜眼，開局前先測一次，並把音量調大。')}
  <h3>玩家名稱（選填）</h3>
  <textarea id="names" rows="3" placeholder="依座位順序，一行一個或用逗號分隔，例：小明, 阿華, 佩佩">${esc(S.names)}</textarea>
  ${note(ok?'':(sum!==S.n?`角色數要等於玩家人數（目前差 ${S.n-sum}）。`:'至少要有一隻狼人和一位好人。'))}
  ${go('begin','發身分',!ok)}
  <ol class="how">
-  <li><b>1</b><div><strong>照座位排號碼</strong>大家圍成一圈，順時針是 1 號、2 號、3 號……</div></li>
-  <li><b>2</b><div><strong>晚上輪流傳手機</strong>每個活著的人都會拿到手機、做一個動作，旁人就猜不出誰有技能。有女巫時會傳兩輪。</div></li>
-  <li><b>3</b><div><strong>白天看結果</strong>手機放桌上，App 公布誰出局，大家討論、舉手投票。</div></li>
+  <li><b>1</b><div><strong>輪流看一次身分</strong>開局時手機傳一圈，每個人看自己的身分。</div></li>
+  <li><b>2</b><div><strong>手機放中間，大家閉眼</strong>App 用語音喊「狼人請睜眼」，被叫到的角色睜眼操作手機，按完再閉眼。</div></li>
+  <li><b>3</b><div><strong>天亮一起看</strong>App 宣布誰出局，大家討論、舉手投票。</div></li>
  </ol></section>`;
 }
 
 function scrDeal(){
  const i=S.deal.i;
- if(i>=S.n)return `<section><h2>大家都看過身分了</h2>${pub('天黑了。從 1 號開始依序傳手機，每個人都要拿到手機並完成一個動作。')}${go('night1','開始第一夜')}</section>`;
- if(!S.deal.shown)return cover('看身分',i,`第 ${i+1} / ${S.n} 位`,'reveal');
+ if(i>=S.n)return `<section><h2>大家都看過身分了</h2>${pub('把手機放在桌子中間，螢幕朝上。準備好就按開始，然後所有人閉上眼睛。')}${note('晚上螢幕會保持亮著。被叫到的角色睜眼操作，按完就閉眼。')}${go('night1','開始第一夜')}</section>`;
+ if(!S.deal.shown)return `<section><h2>看身分</h2><div class="deal"><p class="k">第 ${i+1} / ${S.n} 位</p><h2>請把手機交給<big>${esc(nm(i))}</big></h2><p style="color:var(--mut)">其他人不要看螢幕。</p></div>${go('reveal',`我是 ${i+1} 號，查看身分`)}</section>`;
  const r=S.roles[i],mates=r==='wolf'?S.roles.map((x,j)=>x==='wolf'&&j!==i?nm(j):'').filter(Boolean):[];
- return priv(i,`<div class="role ${team(r)}"><p style="color:var(--mut)">你的身分是</p><h2 class="big">${R[r].n}</h2><p>${R[r].d}</p>${r==='wolf'?`<p><strong>${mates.length?'你的狼隊友：'+esc(mates.join('、')):'你是唯一的狼人'}</strong></p>`:''}</div>${go('hide','記住了，蓋起來')}`);
+ return `<section class="priv"><p class="who">只有 ${esc(nm(i))} 能看</p><div class="role ${team(r)}"><p style="color:var(--mut)">你的身分是</p><h2 class="big">${R[r].n}</h2><p>${R[r].d}</p>${r==='wolf'?`<p><strong>${mates.length?'你的狼隊友：'+esc(mates.join('、')):'你是唯一的狼人'}</strong></p>`:''}</div>${go('hide','記住了，蓋起來')}</section>`;
 }
 
-function scrPass(){
- const i=S.q[S.qi],r=S.roles[i];
- const title=`第 ${S.night} 夜 · ${S.round===1?'第一輪':'第二輪'}`;
- if(!S.shown)return cover(title,i,`${S.qi+1} / ${S.q.length}`,'open');
+function scrNight(){
+ if(S.stage==='paused')return `<section><h2>第 ${S.night} 夜暫停了</h2>${note('App 剛剛被關掉或重新整理。準備好後按繼續，語音會從目前的角色重新開始。',true)}${go('resume','繼續夜晚')}</section>`;
+ const k=S.steps[S.ns];
+ if(S.stage!=='act')return `<section class="dark"><div class="moon"></div><p class="big-say">${esc(S.line||'')}</p><p class="hint">請閉上眼睛，聽語音指示</p></section>`;
  let h='';
- if(S.round===1){
-  if(r==='wolf'){
-   const mates=S.roles.map((x,j)=>x==='wolf'&&j!==i&&S.alive[j]?j:-1).filter(j=>j>=0);
-   const votes=mates.filter(j=>j in S.wv).map(j=>`${nm(j)} 選了${S.wv[j]<0?'空刀':nm(S.wv[j])}`);
-   h=`<h2 class="red">狼人：今晚要殺誰？</h2>`+note((mates.length?'活著的隊友：'+esc(mates.map(nm).join('、')):'你是最後一隻狼。')+(votes.length?'<br>'+esc(votes.join('；')):(mates.length?'<br>你是第一個選的，後面的隊友會看到你的選擇。':'')),true)+
-   grid({tag:j=>S.roles[j]==='wolf'?['w','隊友']:''})+duo(go('wolf',pick('殺 X'),S.sel==null),go('wolf-none','空刀',false,true))+note('票最多的人會被殺；平手時隨機選一個。');
-  }else if(r==='seer'&&S.sub===1){
-   const bad=S.roles[S.chk]==='wolf';
-   h=`<h2>查驗結果</h2><div class="res ${bad?'w':'g'}">${bad?'狼人':'好人'}<small>${esc(nm(S.chk))}</small></div>`+go('done','記住了，蓋起來');
-  }else if(r==='seer'){
-   h=`<h2>預言家：今晚要查驗誰？</h2>`+grid({dis:j=>j===i})+go('seer',pick('查驗 X'),S.sel==null);
-  }else{
-   h=`<h2>${R[r].n}：這一輪沒有行動</h2>`+note('為了不讓別人從時間長短猜出身分，請選一位你覺得最可疑的人，再傳下去。')+grid({dis:j=>j===i})+go('done',pick('懷疑 X'),S.sel==null);
-  }
- }else{
-  if(r==='witch'){
-   const k=S.kill,selfBan=k===i&&!(S.opts.witchSelf&&S.night===1);
-   if(S.sub===0){
-    h=S.witch.save
-     ?`<h2>女巫：解藥</h2>`+note(k==null?'今晚是平安夜，沒有人被殺。':`今晚被殺的是 ${esc(nm(k))}。`+(selfBan?'<br>規則設定：你不能自救。':''),true)+duo(go('w-save','使用解藥救他',k==null||selfBan),go('w-nosave','不救',false,true))
-     :`<h2>女巫</h2>`+note('解藥已經用過，所以不會告訴你今晚誰被殺。')+go('w-nosave','繼續 → 毒藥');
-   }else{
-    h=S.witch.poison
-     ?`<h2>女巫：毒藥</h2>`+note('要毒死一位玩家嗎？同一晚只能用一瓶藥。')+grid()+duo(go('w-poison',pick('毒 X'),S.sel==null),go('done','不使用',false,true))
-     :`<h2>女巫</h2>`+note('毒藥也已經用過了。')+go('done','繼續');
-   }
-  }else{
-   h=`<h2>這一輪你不用做事</h2>`+note('稍等幾秒再按，讓每個人拿手機的時間差不多。')+go('done','請稍候…',true,false,'wait');
-  }
+ if(k==='wolf'){
+  h=`<h2 class="red">狼人：今晚要殺誰？</h2>`+note('和隊友用手勢商量好，再由一人點選。紅色標籤是狼隊友。')+grid({tag:j=>S.roles[j]==='wolf'?['w','狼']:''})+duo(go('wolf',pick('殺 X'),S.sel==null),go('wolf-none','空刀',false,true));
+ }else if(k==='witch'){
+  const w=idxOf('witch'),kl=S.kill,selfBan=kl===w&&!(S.opts.witchSelf&&S.night===1);
+  if(S.sub===0&&S.witch.save)h=`<h2>女巫：解藥</h2>`+note(kl==null?'今晚是平安夜，沒有人被殺。':`今晚被殺的是 <strong>${esc(nm(kl))}</strong>。`+(selfBan?'<br>規則設定：你不能自救。':''),true)+duo(go('w-save','使用解藥救他',kl==null||selfBan),go('w-nosave','不救',false,true));
+  else if(S.witch.poison)h=`<h2>女巫：毒藥</h2>`+note((S.witch.save||S.sub===1?'':'解藥已經用過，所以不會告訴你今晚誰被殺。<br>')+'要毒死一位玩家嗎？同一晚只能用一瓶藥。')+grid()+duo(go('w-poison',pick('毒 X'),S.sel==null),go('role-done','不使用',false,true));
+  else h=`<h2>女巫</h2>`+note('藥都用完了。')+go('role-done','好，閉眼');
+ }else if(k==='seer'){
+  const s=idxOf('seer');
+  if(S.sub===1){const bad=S.roles[S.chk]==='wolf';h=`<h2>查驗結果</h2><div class="res ${bad?'w':'g'}">${bad?'狼人':'好人'}<small>${esc(nm(S.chk))}</small></div>`+go('role-done','記住了，閉眼');}
+  else h=`<h2>預言家：今晚要查驗誰？</h2>`+grid({dis:j=>j===s})+go('seer',pick('查驗 X'),S.sel==null);
  }
- return priv(i,h);
+ return `<section class="priv"><p class="who">${R[k].n}操作中 · 按完這一步就請閉眼</p>${h}</section>`;
 }
 
 function winner(){
@@ -255,37 +254,84 @@ function winner(){
  else if(!v&&!g)return 'w';
  return null;
 }
+function skillBtns(list){
+ const l=list.filter(i=>!S.used[i]);
+ return l.length?`<h3>出局玩家發動技能</h3>`+note('只有獵人需要按；其他人可以直接繼續。')+l.map(i=>go('skill',`${esc(nm(i))}：我是獵人，要開槍`,false,true,`data-i="${i}"`)).join(''):'';
+}
 function scrDawn(){
- const d=S.dead;
- return `<section><h2>第 ${S.night} 天 · 天亮</h2>`+pub('天亮了。'+(d.length?`昨晚 ${d.map(nm).join('、')} 出局。`:'昨晚是平安夜，沒有人出局。'))+
- (winner()?go('end','遊戲結束，看結果'):d.length?note('出局的人請依序拿手機看一下（獵人會在這裡決定要不要開槍）。'+(S.night===1?'<br>第一夜出局的人可以發表遺言。':''))+go('dq','開始'):go('day','進入白天討論'))+'</section>';
+ const d=S.dead,w=winner();
+ return `<section><h2>第 ${S.night} 天 · 天亮</h2>`+(S.flash?note(esc(S.flash),true):'')+pub('天亮了，請大家睜眼。'+(d.length?`昨晚 ${d.map(nm).join('、')} 出局。`:'昨晚是平安夜，沒有人出局。'))+
+ (d.length&&S.night===1?note('第一夜出局的人可以發表遺言。'):'')+
+ (w?go('end','遊戲結束，看結果'):skillBtns(d)+go('day','進入白天討論'))+'</section>';
 }
-function scrDq(){
- const c=S.dq[S.di],i=c.i;
- if(!S.shown)return cover('出局',i,`${S.di+1} / ${S.dq.length}`,'open');
- if(c.shoot)return priv(i,`<h2 class="red">獵人：要開槍嗎？</h2>`+note('開槍後大家會知道你是獵人、帶走了誰。',true)+grid()+duo(go('h-shoot',pick('帶走 X'),S.sel==null),go('h-skip','不開槍',false,true)));
- return priv(i,`<h2>你出局了</h2>`+note(S.roles[i]==='hunter'?'你被女巫毒死，不能開槍。':'沒有要做的事。可以留在桌邊看大家玩，但不能再發言提示。')+go('h-skip','蓋起來'));
-}
-function scrPost(){
- const w=winner();
- return `<section><h2>出局處理完畢</h2>`+pub(S.flash||'出局的人都看過了。')+(w?go('end','遊戲結束，看結果'):S.after==='day'?go('day','進入白天討論'):go('nightN',`進入第 ${S.night+1} 夜`))+'</section>';
+function scrSkill(){
+ const i=S.sk,r=S.roles[i];
+ if(r!=='hunter')return `<section><h2>發動技能</h2>`+pub(`${nm(i)} 沒有可以發動的技能。`)+go('skill-back','返回')+'</section>';
+ if(S.poison===i&&S.poisonNight===S.night&&S.skFrom==='dawn')return `<section><h2>發動技能</h2>`+pub(`${nm(i)} 是獵人，但被毒死，不能開槍。`)+go('skill-back','返回')+'</section>';
+ return `<section><h2 class="red">獵人開槍</h2>`+pub(`${nm(i)} 是獵人，請選擇要帶走的人。`)+grid()+duo(go('shoot',pick('帶走 X'),S.sel==null),go('skill-back','不開槍',false,true))+'</section>';
 }
 function scrDay(){
  const n=S.alive.filter(Boolean).length;
- return `<section><h2>第 ${S.night} 天 · 白天</h2>`+
+ return `<section><h2>第 ${S.night} 天 · 白天</h2>`+(S.flash?note(esc(S.flash),true):'')+
  `<div class="timer"><span id="tm">1:30</span><button data-act="t" data-v="60">60秒</button><button data-act="t" data-v="90">90秒</button><button data-act="t" data-v="120">2分</button><button data-act="t-go" id="tgo">開始</button></div>`+
  pub(`還有 ${n} 人存活。請依序發言，然後舉手投票，選出要放逐的人。`)+grid()+
  duo(go('exile',pick('放逐 X'),S.sel==null),go('noex','平票／無人出局',false,true))+'</section>';
 }
 function scrExile(){
- return `<section><h2>放逐</h2>`+pub(`${nm(S.ex)} 被放逐出局，請發表遺言。`)+duo(go('ex-ok','確定，繼續'),go('ex-back','選錯了',false,true))+'</section>';
+ const w=winner();
+ return `<section><h2>放逐</h2>`+(S.flash?note(esc(S.flash),true):'')+pub(`${nm(S.ex)} 被放逐出局，請發表遺言。`)+
+ (w?go('end','遊戲結束，看結果'):skillBtns([S.ex])+go('nightN',`進入第 ${S.night+1} 夜`))+(S.used[S.ex]||w?'':go('ex-back','選錯了，返回',false,true))+'</section>';
 }
 function scrEnd(){
  const w=S.win;
- return `<section><div class="win ${w}"><h2>${w==='w'?'狼人陣營獲勝':'好人陣營獲勝'}</h2><p>${w==='w'?'村莊陷落了。':'所有狼人都被找出來了。'}</p><span hidden data-say="${w==='w'?'狼人陣營獲勝':'好人陣營獲勝'}"></span></div>
+ return `<section><div class="win ${w}"><h2>${w==='w'?'狼人陣營獲勝':'好人陣營獲勝'}</h2><p>${w==='w'?'村莊陷落了。':'所有狼人都被找出來了。'}</p><span hidden data-say="${w==='w'?'遊戲結束，狼人陣營獲勝。':'遊戲結束，好人陣營獲勝。'}"></span></div>
  <h3>全員身分</h3><div class="grid">${S.roles.map((r,i)=>`<div class="p ${S.alive[i]?'':'x'}"><b>${i+1}</b><span>${esc(S.pn[i]||'')}</span><i class="t-${team(r)}">${R[r].n}</i></div>`).join('')}</div>
  ${go('again','同樣設定再來一局')}${go('setup','回到設定',false,true)}
  <details class="log" open><summary>整局紀錄（${S.log.length}）</summary><ol>${S.log.map(l=>`<li>${esc(l)}</li>`).join('')}</ol></details></section>`;
+}
+
+/* ---------- night engine ---------- */
+function canAct(k){
+ if(k==='wolf')return true;
+ if(k==='witch')return hasAlive('witch')&&(S.witch.save||S.witch.poison);
+ return hasAlive(k);
+}
+async function runStep(){
+ const my=++gen,k=S.steps[S.ns];
+ S.sub=0;S.sel=null;
+ if(k==='close'){
+  S.stage='voice';S.line='天黑請閉眼';draw();
+  await say('天黑了，請大家閉上眼睛。');if(my!==gen)return;
+  await wait(2500);if(my!==gen)return;
+  S.ns++;return runStep();
+ }
+ if(k==='dawn'){resolve();draw();await say(document.querySelector('[data-say]').dataset.say);lastSaid=document.querySelector('[data-say]')?.dataset.say||'';return}
+ const [op]=LINES[k];
+ S.stage='voice';S.line=op;draw();
+ await say(S.night===1&&k==='wolf'?'狼人請睜眼，互相確認隊友。今晚你們要殺誰？':op);if(my!==gen)return;
+ if(canAct(k)){S.stage='act';draw();return}
+ await wait(7000+rnd(6000));if(my!==gen)return;
+ endRole();
+}
+async function endRole(){
+ const my=++gen,k=S.steps[S.ns];
+ S.stage='voice';S.line=LINES[k][1];S.sel=null;draw();
+ await say(LINES[k][1]);if(my!==gen)return;
+ await wait(2000+rnd(1500));if(my!==gen)return;
+ S.ns++;runStep();
+}
+function startNight(n){
+ Object.assign(S,{phase:'night',night:n,steps:['close','wolf',...(S.counts.witch>0?['witch']:[]),...(S.counts.seer>0?['seer']:[]),'dawn'],ns:0,stage:'voice',sub:0,sel:null,kill:null,save:false,poison:null,flash:''});
+ lock();runStep();
+}
+function resolve(){
+ const d=[];
+ if(S.kill!=null&&!S.save)d.push(S.kill);
+ if(S.poison!=null&&!d.includes(S.poison))d.push(S.poison);
+ d.sort((a,b)=>a-b).forEach(i=>S.alive[i]=false);
+ S.dead=d;S.phase='dawn';S.sel=null;S.flash='';
+ try{wl&&wl.release()}catch(e){}wl=null;
+ log(`第${S.night}夜結果：`+(d.length?d.map(nm).join('、')+' 出局':'平安夜'));
 }
 
 /* ---------- flow ---------- */
@@ -293,38 +339,18 @@ function begin(){
  const list=[];KEYS.forEach(k=>{for(let j=0;j<S.counts[k];j++)list.push(k)});
  for(let i=list.length-1;i>0;i--){const j=rnd(i+1);[list[i],list[j]]=[list[j],list[i]]}
  const nms=S.names.split(/[\n,，、]/).map(s=>s.trim()).filter(Boolean);
- Object.assign(S,{phase:'deal',roles:list,pn:list.map((_,i)=>nms[i]||''),alive:list.map(()=>true),deal:{i:0,shown:false},night:0,witch:{save:true,poison:true},log:[],sel:null,flash:''});
+ Object.assign(S,{phase:'deal',roles:list,pn:list.map((_,i)=>nms[i]||''),alive:list.map(()=>true),deal:{i:0,shown:false},night:0,witch:{save:true,poison:true},log:[],sel:null,flash:'',used:{}});
 }
-function startNight(n){Object.assign(S,{phase:'pass',night:n,round:1,q:aliveIdx(),qi:0,shown:false,sub:0,sel:null,wv:{},kill:null,save:false,poison:null,flash:''})}
-function done(){S.qi++;S.shown=false;S.sub=0;S.sel=null;if(S.qi>=S.q.length)endRound()}
-function endRound(){
- if(S.round===1){
-  const c={};Object.values(S.wv).forEach(t=>c[t]=(c[t]||0)+1);
-  const ks=Object.keys(c);
-  if(ks.length){const m=Math.max(...ks.map(k=>c[k])),top=ks.filter(k=>c[k]===m),t=+top[rnd(top.length)];S.kill=t<0?null:t}
-  log(`第${S.night}夜：狼人${S.kill==null?'空刀':'殺 '+nm(S.kill)}`);
-  if(S.counts.witch>0){S.round=2;S.q=aliveIdx();S.qi=0;S.shown=false;return}
- }
- resolve();
-}
-function resolve(){
- const d=[];
- if(S.kill!=null&&!S.save)d.push(S.kill);
- if(S.poison!=null&&!d.includes(S.poison))d.push(S.poison);
- d.sort((a,b)=>a-b).forEach(i=>S.alive[i]=false);
- S.dead=d;S.dq=d.map(i=>({i,shoot:S.roles[i]==='hunter'&&S.poison!==i}));S.di=0;S.shown=false;S.after='day';S.phase='dawn';S.sel=null;
- log(`第${S.night}夜結果：`+(d.length?d.map(nm).join('、')+' 出局':'平安夜'));
-}
-function nextDq(){S.di++;S.shown=false;S.sel=null;if(S.di>=S.dq.length)S.phase='post'}
 function finish(){S.win=winner();S.phase='end';log(S.win==='w'?'狼人陣營獲勝':'好人陣營獲勝')}
-function toSetup(){const keep={n:S.n,names:S.names,counts:S.counts,opts:S.opts};S={...fresh(),...keep};stopT()}
+function toSetup(){gen++;try{speechSynthesis.cancel()}catch(e){}const keep={n:S.n,names:S.names,counts:S.counts,opts:S.opts};S={...fresh(),...keep};stopT()}
 
 function act(a,d){
- const sel=S.sel,me=S.phase==='pass'?S.q[S.qi]:null;
+ const sel=S.sel;
  if(a!=='quit')quitArm=false;
  switch(a){
  case 'sel':S.sel=S.sel===+d.i?null:+d.i;break;
- case 'voice':S.opts.voice=!S.opts.voice;try{speechSynthesis.cancel()}catch(e){}break;
+ case 'voice':S.opts.voice=!S.opts.voice;if(!S.opts.voice)try{speechSynthesis.cancel()}catch(e){}break;
+ case 'vtest':{const v=S.opts.voice;S.opts.voice=true;say('天黑了，請大家閉上眼睛。');S.opts.voice=v;return}
  case 'quit':if(!quitArm){quitArm=true;break}quitArm=false;toSetup();break;
  case 'setup':toSetup();break;
  case 'again':{const keep={n:S.n,names:S.names,counts:S.counts,opts:S.opts};S={...fresh(),...keep};begin();break}
@@ -335,40 +361,30 @@ function act(a,d){
  case 'begin':begin();break;
  case 'reveal':S.deal.shown=true;break;
  case 'hide':S.deal.i++;S.deal.shown=false;break;
- case 'night1':startNight(1);break;
- case 'open':S.shown=true;S.sel=null;break;
- case 'wolf':S.wv[me]=sel;done();break;
- case 'wolf-none':S.wv[me]=-1;done();break;
- case 'seer':S.chk=sel;S.sub=1;S.sel=null;log(`第${S.night}夜：預言家驗 ${nm(sel)} → ${S.roles[sel]==='wolf'?'狼人':'好人'}`);break;
- case 'done':done();break;
- case 'w-save':S.save=true;S.witch.save=false;log(`第${S.night}夜：女巫救 ${nm(S.kill)}`);done();break;
+ case 'night1':window.scrollTo({top:0});startNight(1);return;
+ case 'nightN':window.scrollTo({top:0});startNight(S.night+1);return;
+ case 'resume':lock();runStep();return;
+ case 'wolf':S.kill=sel;log(`第${S.night}夜：狼人殺 ${nm(sel)}`);endRole();return;
+ case 'wolf-none':S.kill=null;log(`第${S.night}夜：狼人空刀`);endRole();return;
+ case 'w-save':S.save=true;S.witch.save=false;log(`第${S.night}夜：女巫救 ${nm(S.kill)}`);endRole();return;
  case 'w-nosave':S.sub=1;S.sel=null;break;
- case 'w-poison':S.poison=sel;S.witch.poison=false;log(`第${S.night}夜：女巫毒 ${nm(sel)}`);done();break;
- case 'dq':S.phase='dq';S.di=0;S.shown=false;break;
- case 'h-shoot':{const h=S.dq[S.di].i;S.alive[sel]=false;S.flash=`${nm(h)} 是獵人，開槍帶走了 ${nm(sel)}。`;log(S.flash);nextDq();break}
- case 'h-skip':nextDq();break;
+ case 'w-poison':S.poison=sel;S.poisonNight=S.night;S.witch.poison=false;log(`第${S.night}夜：女巫毒 ${nm(sel)}`);endRole();return;
+ case 'seer':S.chk=sel;S.sub=1;S.sel=null;log(`第${S.night}夜：預言家驗 ${nm(sel)} → ${S.roles[sel]==='wolf'?'狼人':'好人'}`);break;
+ case 'role-done':endRole();return;
+ case 'skill':S.sk=+d.i;S.skFrom=S.phase;S.phase='skill';S.sel=null;break;
+ case 'skill-back':S.used[S.sk]=S.roles[S.sk]==='hunter';S.phase=S.skFrom;S.sel=null;break;
+ case 'shoot':{const h=S.sk;S.alive[sel]=false;S.used[h]=true;S.flash=`${nm(h)} 是獵人，開槍帶走了 ${nm(sel)}。`;log(S.flash);S.phase=S.skFrom;S.sel=null;break}
  case 'day':S.phase='day';S.sel=null;S.flash='';break;
- case 'exile':S.ex=sel;S.phase='exile';break;
- case 'ex-back':S.phase='day';break;
- case 'ex-ok':S.alive[S.ex]=false;log(`第${S.night}天：放逐 ${nm(S.ex)}`);S.sel=null;
-  if(winner()){finish();break}
-  S.dq=[{i:S.ex,shoot:S.roles[S.ex]==='hunter'}];S.di=0;S.shown=false;S.after='night';S.flash='';S.phase='dq';break;
- case 'noex':log(`第${S.night}天：無人出局`);startNight(S.night+1);break;
- case 'nightN':startNight(S.night+1);break;
+ case 'exile':S.ex=sel;S.alive[sel]=false;S.flash='';log(`第${S.night}天：放逐 ${nm(sel)}`);S.phase='exile';S.sel=null;break;
+ case 'ex-back':S.alive[S.ex]=true;S.log.pop();S.phase='day';S.sel=S.ex;break;
+ case 'noex':log(`第${S.night}天：無人出局`);window.scrollTo({top:0});startNight(S.night+1);return;
  case 'end':finish();break;
  }
  if(S.phase!=='day')stopT();
  draw(true);
 }
 
-/* ---------- voice & timer ---------- */
-function speak(){
- const cur=document.querySelector('[data-say]')?.dataset.say||'';
- if(!cur||cur===lastSaid){lastSaid=cur;return}
- lastSaid=cur;
- if(!S.opts.voice)return;
- try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(cur);u.lang='zh-TW';u.rate=.95;speechSynthesis.speak(u)}catch(e){}
-}
+/* ---------- timer ---------- */
 function fmt(s){s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')}
 function tmShow(){
  const el=$('tm');if(!el)return;
@@ -382,12 +398,13 @@ function beep(){try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(e)
  try{const a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator();o.frequency.value=880;o.connect(a.destination);o.start();o.stop(a.currentTime+.4)}catch(e){}}
 
 function draw(user){
- const f={setup:scrSetup,deal:scrDeal,pass:scrPass,dawn:scrDawn,dq:scrDq,post:scrPost,day:scrDay,exile:scrExile,end:scrEnd}[S.phase];
- $('app').innerHTML=(S.phase==='setup'?'':bar())+f();
+ const f={setup:scrSetup,deal:scrDeal,night:scrNight,dawn:scrDawn,skill:scrSkill,day:scrDay,exile:scrExile,end:scrEnd}[S.phase];
+ $('app').innerHTML=(S.phase==='setup'||S.phase==='night'?'':bar())+f();
+ document.body.classList.toggle('nightmode',S.phase==='night');
  save();tmShow();
- clearTimeout(waitId);
- const w=$('wait');if(w)waitId=setTimeout(()=>{w.disabled=false;w.textContent='繼續，蓋起來'},3000+rnd(2000));
- if(user)speak();else lastSaid=document.querySelector('[data-say]')?.dataset.say||'';
+ const cur=document.querySelector('[data-say]')?.dataset.say||'';
+ if(user&&cur&&cur!==lastSaid&&S.phase!=='night')say(cur);
+ lastSaid=cur;
 }
 
 document.addEventListener('click',e=>{
@@ -396,7 +413,7 @@ document.addEventListener('click',e=>{
  if(a==='t'){stopT();T.left=+b.dataset.v;tmShow();return}
  if(a==='t-go'){if(T.run){stopT()}else{if(T.left<=0)T.left=90;T.end=Date.now()+T.left*1000;T.run=true;clearInterval(T.id);T.id=setInterval(tmShow,250)}tmShow();return}
  act(a,b.dataset);
- if(a!=='sel'&&a!=='voice')window.scrollTo({top:0});
+ if(!['sel','voice','vtest'].includes(a))window.scrollTo({top:0});
 });
 document.addEventListener('input',e=>{if(e.target.id==='names'){S.names=e.target.value;save()}});
 document.addEventListener('change',e=>{if(e.target.id==='o-self'){S.opts.witchSelf=e.target.checked;save()}});
@@ -404,7 +421,8 @@ document.addEventListener('change',e=>{if(e.target.id==='o-self'){S.opts.witchSe
 window.claude?.hot?.snapshot?.(()=>S);
 function start(d){
  if(d&&d.phase)S=d;
- else{try{const x=JSON.parse(localStorage.getItem('werewolf-nomod-v1')||'null');if(x&&x.phase)S=x}catch(e){}}
+ else{try{const x=JSON.parse(localStorage.getItem('werewolf-center-v1')||'null');if(x&&x.phase)S=x}catch(e){}}
+ if(S.phase==='night')S.stage='paused';
  draw(false);
 }
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
