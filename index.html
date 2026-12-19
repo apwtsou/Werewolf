@@ -136,7 +136,7 @@ const R={
  villager:{n:'村民',t:'v',d:'沒有特殊技能。白天靠發言和推理找出狼人，投票把他放逐。'},
  seer:{n:'預言家',t:'g',d:'晚上睜眼時查驗一名玩家，手機螢幕會顯示他是好人還是狼人。'},
  witch:{n:'女巫',t:'g',d:'一瓶解藥、一瓶毒藥，整局各能用一次；同一晚只能用一瓶。'},
- hunter:{n:'獵人',t:'g',d:'出局時可以開槍帶走一名玩家。被女巫毒死則不能開槍。'}
+ hunter:{n:'獵人',t:'g',d:'出局時 App 會直接請你發動技能，開槍帶走一名玩家。被女巫毒死則不能開槍。'}
 };
 const KEYS=Object.keys(R);
 const LINES={wolf:['狼人請睜眼。今晚你們要殺誰？','狼人請閉眼。'],witch:['女巫請睜眼。','女巫請閉眼。'],seer:['預言家請睜眼。今晚你要查驗誰？','預言家請閉眼。']};
@@ -255,19 +255,19 @@ function winner(){
  return null;
 }
 function skillBtns(list){
- const l=list.filter(i=>!S.used[i]);
- return l.length?`<h3>出局玩家發動技能</h3>`+note('只有獵人需要按；其他人可以直接繼續。')+l.map(i=>go('skill',`${esc(nm(i))}：我是獵人，要開槍`,false,true,`data-i="${i}"`)).join(''):'';
+ const h=list.find(i=>S.roles[i]==='hunter'&&!S.used[i]);
+ return h==null?'':go('skill',`請 ${esc(nm(h))}（獵人）發動技能`,false,false,`data-i="${h}"`);
 }
 function scrDawn(){
  const d=S.dead,w=winner();
- return `<section><h2>第 ${S.night} 天 · 天亮</h2>`+(S.flash?note(esc(S.flash),true):'')+pub('天亮了，請大家睜眼。'+(d.length?`昨晚 ${d.map(nm).join('、')} 出局。`:'昨晚是平安夜，沒有人出局。'))+
+ return `<section><h2>第 ${S.night} 天 · 天亮</h2>`+(S.flash?pub(S.flash):'')+(S.flash?note:pub)('天亮了，請大家睜眼。'+(d.length?`昨晚 ${d.map(nm).join('、')} 出局。`:'昨晚是平安夜，沒有人出局。'))+
  (d.length&&S.night===1?note('第一夜出局的人可以發表遺言。'):'')+
- (w?go('end','遊戲結束，看結果'):skillBtns(d)+go('day','進入白天討論'))+'</section>';
+ (w?go('end','遊戲結束，看結果'):(skillBtns(d)||go('day','進入白天討論')))+'</section>';
 }
 function scrSkill(){
  const i=S.sk,r=S.roles[i];
  if(r!=='hunter')return `<section><h2>發動技能</h2>`+pub(`${nm(i)} 沒有可以發動的技能。`)+go('skill-back','返回')+'</section>';
- if(S.poison===i&&S.poisonNight===S.night&&S.skFrom==='dawn')return `<section><h2>發動技能</h2>`+pub(`${nm(i)} 是獵人，但被毒死，不能開槍。`)+go('skill-back','返回')+'</section>';
+ if(S.poison===i&&S.poisonNight===S.night&&S.skFrom==='dawn')return `<section><h2>發動技能</h2>`+pub(`${nm(i)} 是獵人，但這次不能開槍。`)+go('skill-back','返回')+'</section>';
  return `<section><h2 class="red">獵人開槍</h2>`+pub(`${nm(i)} 是獵人，請選擇要帶走的人。`)+grid()+duo(go('shoot',pick('帶走 X'),S.sel==null),go('skill-back','不開槍',false,true))+'</section>';
 }
 function scrDay(){
@@ -279,8 +279,8 @@ function scrDay(){
 }
 function scrExile(){
  const w=winner();
- return `<section><h2>放逐</h2>`+(S.flash?note(esc(S.flash),true):'')+pub(`${nm(S.ex)} 被放逐出局，請發表遺言。`)+
- (w?go('end','遊戲結束，看結果'):skillBtns([S.ex])+go('nightN',`進入第 ${S.night+1} 夜`))+(S.used[S.ex]||w?'':go('ex-back','選錯了，返回',false,true))+'</section>';
+ return `<section><h2>放逐</h2>`+(S.flash?pub(S.flash):'')+(S.flash?note:pub)(`${nm(S.ex)} 被放逐出局，請發表遺言。`)+
+ (w?go('end','遊戲結束，看結果'):(skillBtns([S.ex])||go('nightN',`進入第 ${S.night+1} 夜`)))+(S.used[S.ex]||w?'':go('ex-back','選錯了，返回',false,true))+'</section>';
 }
 function scrEnd(){
  const w=S.win;
